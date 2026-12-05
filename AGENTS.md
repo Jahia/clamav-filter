@@ -17,7 +17,7 @@ Jahia OSGi module that intercepts file uploads via a servlet filter and scans th
   **zero** JUnit 5 tests and still reports `BUILD SUCCESS` — a green build that verifies nothing.
   The `surefire.plugin.version` property says `2.22.2` in both parents and is misleading; the
   build-section declaration is what applies (8.2.1.0 declared `3.6.0-M1`). Guard: `mvn test` must
-  report **176** tests, never 0. This also caps `junit-jupiter` at the 5.x line — see the pom comment.
+  report **197** tests, never 0. This also caps `junit-jupiter` at the 5.x line — see the pom comment.
 - **OSGi import ranges**: bnd derives them from the build classpath, so a parent bump can silently
   narrow them and break resolution on older Jahia instances. The 8.2.3.2 parent brought
   commons-fileupload 1.6 and narrowed that import to `[1.6,2)`; the pom pins it back to `[1.3,2)`
@@ -32,10 +32,11 @@ Jahia OSGi module that intercepts file uploads via a servlet filter and scans th
 | Class | Role |
 |-------|------|
 | `ClamavFilter` | Extends Jahia `AbstractServletFilter` (order `0.5f`, matchAllUrls). The scan gate (`shouldScan`) is **deny-by-default** (SEC-418): every request carrying a body is scanned, whatever the method and declared type, unless its media type is on `SKIPPED_MEDIA_TYPES`. Multipart bodies are parsed and scanned per part; everything else is scanned whole. Scanning is deliberately **not** gated on any client-supplied parameter (a `webflowToken`-based skip was removed — it let an uploader disable scanning). Rejects oversize bodies up front via declared `Content-Length`. Wraps the request in `MultiReadHttpServletRequest`, scans every part, **forwards the wrapped request** to the chain (no TOCTOU gap), fail-closes on scanner unavailability. |
-| `MultiReadHttpServletRequest` | `HttpServletRequestWrapper` that buffers the body once into `byte[]` for replay. Bounded by `maxBytes` constructor arg; throws `RequestTooLargeException` (extends `IOException`) when exceeded. |
+| `MultiReadHttpServletRequest` | `HttpServletRequestWrapper` that buffers the body once into `byte[]` for replay. Bounded by `maxBytes` constructor arg; throws `RequestTooLargeException` (extends `IOException`) when exceeded. Reserves its bytes from a shared `BufferBudget` before allocating them (a declared length is reserved up front) and throws `BufferBudgetExceededException` when the budget is full; `releaseBuffer()` gives them back. |
+| `BufferBudget` | Lock-free byte budget shared by every buffered body of the filter. Its total is `ClamavConfig.getMaxBufferedBytes()`, read on each reservation. |
 | `ClamavService` | OSGi service interface: `ping()` and `scan(InputStream)` |
 | `ClamavServiceImpl` | Opens socket to ClamAV daemon, implements INSTREAM protocol; bounds reply reads, sanitizes log messages (CRLF strip + truncate), explicit US-ASCII/UTF-8 charsets |
-| `ClamavConfig` | `ManagedService` + OSGi component; `volatile` fields; `updated()` validates **atomically** — rejects with `ConfigurationException` if port out of range or timeouts ≤0 / > `MAX_TIMEOUT_MS` |
+| `ClamavConfig` | `ManagedService` + OSGi component; `volatile` fields; `updated()` validates **atomically** — rejects with `ConfigurationException` if port out of range, timeouts ≤0 / > `MAX_TIMEOUT_MS`, or `max_buffered_bytes` below `DEFAULT_MAX_SCAN_BYTES` |
 | `ClamavConstants` | Defaults: host `localhost`, port `3310`, conn timeout `2000` ms, read timeout `20000` ms. Bounds: `MIN_PORT=1`, `MAX_PORT=65535`, `MAX_TIMEOUT_MS=300_000`, `DEFAULT_MAX_SCAN_BYTES=100 MiB`, `MAX_BASE64_INPUT_CHARS=140_000_000` |
 | `Result` / `Status` | Scan result value objects; `Status`: `PASSED`, `FAILED`, `ERROR` |
 | `ClamavGraphQLExtensionsProvider` | Marker `DXGraphQLExtensionsProvider` component that registers the query/mutation type extensions |
@@ -49,6 +50,7 @@ Jahia OSGi module that intercepts file uploads via a servlet filter and scans th
 | Clean | passes downstream (using the wrapped request) |
 | Infected (`Status.FAILED`) | `403 Forbidden` |
 | Body exceeds `DEFAULT_MAX_SCAN_BYTES` | `413 Payload Too Large` |
+| Shared buffer budget (`max_buffered_bytes`) full | `503 Service Unavailable` |
 | `clamavService == null`, ping fails, or `Status.ERROR` | `503 Service Unavailable` (fail-closed) |
 | Unexpected `IOException` / `ServletException` / `MultipartException` | `500 Internal Server Error` |
 
@@ -93,6 +95,7 @@ File: `org.jahia.community.clamav.cfg`
 | `port` | int | `3310` |
 | `connection_timeout` | int | `2000` ms |
 | `read_timeout` | int | `20000` ms |
+| `max_buffered_bytes` | long | `max(100 MiB, maxHeap / 4)`; must be ≥ `DEFAULT_MAX_SCAN_BYTES` |
 
 Saved via `ConfigurationAdmin`, applied immediately (no bundle restart needed). `ClamavConfig.updated()` validates the entire dictionary before mutating any field — invalid updates are rejected wholesale via `ConfigurationException` and leave the running config untouched.
 
@@ -132,6 +135,7 @@ yarn install
 - Do **not** reintroduce a skip based on a client-supplied parameter (e.g. `webflowToken`) — it is an attacker-toggleable AV bypass.
 - The filter forwards the **wrapped** request to the chain — downstream code consumes the same buffered bytes that were scanned. Removing the wrapper would reopen a TOCTOU gap.
 - Request bodies above `DEFAULT_MAX_SCAN_BYTES` (100 MiB) are rejected with `413` before scanning to avoid unauthenticated heap-DoS.
+- All buffered bodies together stay within `max_buffered_bytes`: the filter releases each request's reservation in a `finally` after the chain returns. The daemon is pinged before a body of declared length (and before any multipart body) is buffered, and multipart bodies are buffered before parsing so a 413/503 refusal is not turned into a parse error (500).
 - Scanner unreachable / `Status.ERROR` is **fail-closed** (`503`). Do not change this without a documented threat-model review.
 - `clamav { scanTest }` accepts **base64** content (not raw bytes) — Cypress fixtures encode test files with `btoa()`; oversize inputs return `ERROR`.
 - If `ClamavService` is null (e.g. ClamAV unreachable on activation), `clamav { ping }` returns `false` and `clamav { scanTest }` returns `CONNECTION_FAILED`.

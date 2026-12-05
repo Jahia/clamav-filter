@@ -192,4 +192,63 @@ class ClamavConfigTest {
         assertThat(config.getConnectionTimeout()).isEqualTo(2000);
         assertThat(config.getReadTimeout()).isEqualTo(20000);
     }
+
+    @Test
+    @DisplayName("the total for buffered uploads defaults to a quarter of the heap, never below the per-request limit")
+    void bufferedTotalDefault() {
+        final ClamavConfig config = new ClamavConfig();
+
+        assertThat(config.getMaxBufferedBytes())
+                .isEqualTo(Math.max(ClamavConstants.DEFAULT_MAX_SCAN_BYTES, Runtime.getRuntime().maxMemory() / 4))
+                .isGreaterThanOrEqualTo(ClamavConstants.DEFAULT_MAX_SCAN_BYTES);
+    }
+
+    @Test
+    @DisplayName("applies a configured total for buffered uploads")
+    void appliesBufferedTotal() throws ConfigurationException {
+        final ClamavConfig config = new ClamavConfig();
+        final Hashtable<String, Object> props = validProps();
+        props.put("max_buffered_bytes", "536870912");
+
+        config.updated(props);
+
+        assertThat(config.getMaxBufferedBytes()).isEqualTo(536_870_912L);
+    }
+
+    @Test
+    @DisplayName("a total for buffered uploads below the per-request limit is refused as a whole")
+    void refusesBufferedTotalBelowRequestLimit() {
+        final ClamavConfig config = new ClamavConfig();
+        final long before = config.getMaxBufferedBytes();
+        final Hashtable<String, Object> props = validProps();
+        props.put("port", "4444");
+        props.put("max_buffered_bytes", String.valueOf(ClamavConstants.DEFAULT_MAX_SCAN_BYTES - 1));
+
+        assertThatThrownBy(() -> config.updated(props)).isInstanceOf(ConfigurationException.class);
+        assertThat(config.getMaxBufferedBytes()).isEqualTo(before);
+        assertThat(config.getPort()).isEqualTo(ClamavConstants.DEFAULT_PORT);
+    }
+
+    @Test
+    @DisplayName("a non-numeric total for buffered uploads is refused")
+    void refusesNonNumericBufferedTotal() {
+        final ClamavConfig config = new ClamavConfig();
+        final Hashtable<String, Object> props = validProps();
+        props.put("max_buffered_bytes", "lots");
+
+        assertThatThrownBy(() -> config.updated(props)).isInstanceOf(ConfigurationException.class);
+    }
+
+    @Test
+    @DisplayName("a deleted configuration restores the default total for buffered uploads")
+    void deletedConfigRestoresBufferedTotal() throws ConfigurationException {
+        final ClamavConfig config = new ClamavConfig();
+        final Hashtable<String, Object> props = validProps();
+        props.put("max_buffered_bytes", "536870912");
+        config.updated(props);
+
+        config.updated(null);
+
+        assertThat(config.getMaxBufferedBytes()).isEqualTo(ClamavConfig.defaultMaxBufferedBytes());
+    }
 }

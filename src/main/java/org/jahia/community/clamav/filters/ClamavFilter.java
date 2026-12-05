@@ -18,6 +18,7 @@ import org.jahia.bin.filters.AbstractServletFilter;
 import org.jahia.community.clamav.ClamavConstants;
 import org.jahia.community.clamav.scan.Result;
 import org.jahia.community.clamav.scan.Status;
+import org.jahia.community.clamav.service.ClamavConfig;
 import org.jahia.community.clamav.service.ClamavService;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -85,9 +86,39 @@ public class ClamavFilter extends AbstractServletFilter {
         }
     }
 
+    // Same visibility reasoning as clamavService above.
+    @SuppressWarnings("java:S3077")
+    private volatile ClamavConfig clamavConfig;
+
+    private final BufferBudget bufferBudget;
+
+    @Reference(service = ClamavConfig.class, unbind = "unsetClamavConfig")
+    public void setClamavConfig(ClamavConfig clamavConfig) {
+        this.clamavConfig = clamavConfig;
+    }
+
+    public void unsetClamavConfig(ClamavConfig clamavConfig) {
+        if (this.clamavConfig == clamavConfig) {
+            this.clamavConfig = null;
+        }
+    }
+
     public ClamavFilter() {
         setMatchAllUrls(true);
         setOrder(0.5f);
+        this.bufferBudget = new BufferBudget(this::maxBufferedBytes);
+    }
+
+    /** Visible for testing: runs the filter against the given shared buffer budget. */
+    ClamavFilter(BufferBudget bufferBudget) {
+        setMatchAllUrls(true);
+        setOrder(0.5f);
+        this.bufferBudget = bufferBudget;
+    }
+
+    private long maxBufferedBytes() {
+        final ClamavConfig config = clamavConfig;
+        return config == null ? ClamavConfig.defaultMaxBufferedBytes() : config.getMaxBufferedBytes();
     }
 
     @Override
@@ -134,9 +165,10 @@ public class ClamavFilter extends AbstractServletFilter {
             return;
         }
 
+        final MultiReadHttpServletRequest wrapped = new MultiReadHttpServletRequest(httpRequest,
+                ClamavConstants.DEFAULT_MAX_SCAN_BYTES, bufferBudget);
         try {
-            final MultiReadHttpServletRequest wrapped = new MultiReadHttpServletRequest(httpRequest, ClamavConstants.DEFAULT_MAX_SCAN_BYTES);
-            final ScanOutcome outcome = multipart ? scanMultipart(wrapped) : scanBody(wrapped);
+            final ScanOutcome outcome = multipart ? scanMultipart(wrapped) : scanBody(wrapped, httpRequest.getContentLengthLong());
             switch (outcome) {
                 case CLEAN:
                     chain.doFilter(wrapped, response);
@@ -153,12 +185,17 @@ public class ClamavFilter extends AbstractServletFilter {
                     LOGGER.error("Unexpected scan outcome: {}", outcome);
                     sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
+        } catch (MultiReadHttpServletRequest.BufferBudgetExceededException ex) {
+            LOGGER.warn("Upload deferred: {}", ex.getMessage());
+            sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         } catch (MultiReadHttpServletRequest.RequestTooLargeException ex) {
             LOGGER.warn("Upload rejected: {}", ex.getMessage());
             sendError(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
         } catch (IOException | ServletException | MultipartException ex) {
             LOGGER.error("Error scanning request for malware", ex);
             sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        } finally {
+            wrapped.releaseBuffer();
         }
     }
 
@@ -244,11 +281,14 @@ public class ClamavFilter extends AbstractServletFilter {
         // getMultiFileMap() (not getFileMap()) preserves EVERY part, including multiple files posted
         // under the same field name — getFileMap() collapses those to one, leaving the others
         // unscanned but replayed downstream (an AV bypass).
-        final MultipartHttpServletRequest resolved = new CommonsMultipartResolver().resolveMultipart(wrapped);
         final ClamavService service = clamavService;
         if (service == null || !service.ping()) {
             return ScanOutcome.SCANNER_UNAVAILABLE;
         }
+        // Buffer before parsing so a size or buffer-budget refusal reaches doFilter as itself, not
+        // wrapped in a parse error.
+        wrapped.bufferedLength();
+        final MultipartHttpServletRequest resolved = new CommonsMultipartResolver().resolveMultipart(wrapped);
         // Open each file's stream lazily inside its own try-with-resources: opening all of them
         // up front would leak the already-opened ones if a later getInputStream() failed.
         for (MultipartFile file : collectFiles(resolved)) {
@@ -274,12 +314,12 @@ public class ClamavFilter extends AbstractServletFilter {
         return files;
     }
 
-    private ScanOutcome scanBody(MultiReadHttpServletRequest wrapped) throws IOException {
-        // Buffer first and settle emptiness before consulting the scanner: a request whose length was
-        // unknown may turn out to carry no body at all (an OPTIONS preflight, a bodyless POST). There is
-        // nothing to scan, so it must not cost a daemon round-trip — nor a fail-closed 503 when the
-        // daemon is down.
-        if (wrapped.bufferedLength() == 0) {
+    private ScanOutcome scanBody(MultiReadHttpServletRequest wrapped, long declaredLength) throws IOException {
+        // A request whose length is unknown may turn out to carry no body at all (an OPTIONS
+        // preflight, a bodyless POST): settle that first, so it costs neither a daemon round-trip nor
+        // a fail-closed 503 when the daemon is down. A declared length is a body: the daemon is
+        // checked before anything is buffered.
+        if (declaredLength <= 0 && wrapped.bufferedLength() == 0) {
             LOGGER.debug("Request body is empty - nothing to scan");
             return ScanOutcome.CLEAN;
         }

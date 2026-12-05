@@ -619,6 +619,110 @@ class ClamavFilterDoFilterTest {
         }
     }
 
+    // --- uploads in flight share one bounded buffer ----------------------------------------------
+
+    @Nested
+    @DisplayName("uploads in flight share one bounded buffer")
+    class SharedBuffer {
+
+        private ClamavFilter filterWithBudget(BufferBudget budget, ClamavService service) {
+            final ClamavFilter filter = new ClamavFilter(budget);
+            filter.setClamavService(service);
+            return filter;
+        }
+
+        @Test
+        @DisplayName("an upload arriving while the buffer is full is answered 503 and not forwarded; the next one after it completes passes")
+        void uploadWhileBufferFullIsAnswered503() throws Exception {
+            final BufferBudget budget = new BufferBudget(() -> 64L);
+            final ClamavService service = mockService(true, new Result(Status.PASSED, "stream: OK"));
+            final ClamavFilter filter = filterWithBudget(budget, service);
+            final HttpServletResponse firstResponse = mock(HttpServletResponse.class);
+            final HttpServletResponse secondResponse = mock(HttpServletResponse.class);
+            final FilterChain secondChain = mock(FilterChain.class);
+            final long[] heldDuringFirst = new long[1];
+
+            // The second upload arrives while the first one is still being handled downstream.
+            final FilterChain firstChain = (req, res) -> {
+                heldDuringFirst[0] = budget.inUse();
+                filter.doFilter(octetStreamRequest(new byte[48]), secondResponse, secondChain);
+            };
+            filter.doFilter(octetStreamRequest(new byte[48]), firstResponse, firstChain);
+
+            assertThat(heldDuringFirst[0]).isEqualTo(48L);
+            verify(secondResponse).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            verify(secondChain, never()).doFilter(any(), any());
+            verify(firstResponse, never()).sendError(anyInt());
+            assertThat(budget.inUse()).isZero();
+
+            final HttpServletResponse thirdResponse = mock(HttpServletResponse.class);
+            final FilterChain thirdChain = mock(FilterChain.class);
+            filter.doFilter(octetStreamRequest(new byte[48]), thirdResponse, thirdChain);
+            verify(thirdChain, times(1)).doFilter(any(), any());
+            verify(thirdResponse, never()).sendError(anyInt());
+        }
+
+        @Test
+        @DisplayName("multipart uploads draw on the same buffer")
+        void multipartSharesTheBuffer() throws Exception {
+            final byte[] body = multipartBody("file", "report.txt", "quarterly report".getBytes(StandardCharsets.UTF_8));
+            final BufferBudget budget = new BufferBudget(() -> (long) body.length + 10);
+            final ClamavService service = mockService(true, new Result(Status.PASSED, "stream: OK"));
+            final ClamavFilter filter = filterWithBudget(budget, service);
+            final HttpServletResponse secondResponse = mock(HttpServletResponse.class);
+            final FilterChain secondChain = mock(FilterChain.class);
+
+            filter.doFilter(multipartRequest(body), mock(HttpServletResponse.class),
+                    (req, res) -> filter.doFilter(multipartRequest(body), secondResponse, secondChain));
+
+            verify(secondResponse).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            verify(secondChain, never()).doFilter(any(), any());
+            assertThat(budget.inUse()).isZero();
+        }
+
+        @Test
+        @DisplayName("the buffer is given back whatever the outcome of the upload")
+        void bufferReturnedOnEveryOutcome() throws Exception {
+            final BufferBudget budget = new BufferBudget(() -> ClamavConstants.DEFAULT_MAX_SCAN_BYTES * 2);
+            final byte[] cleanMultipart = multipartBody("file", "clean.txt", "clean".getBytes(StandardCharsets.UTF_8));
+
+            filterWithBudget(budget, mockService(true, new Result(Status.FAILED, "FOUND", "X")))
+                    .doFilter(octetStreamRequest("content".getBytes(StandardCharsets.UTF_8)), mock(HttpServletResponse.class), mock(FilterChain.class));
+            filterWithBudget(budget, mockService(true, new Result(Status.ERROR, "boom")))
+                    .doFilter(multipartRequest(cleanMultipart), mock(HttpServletResponse.class), mock(FilterChain.class));
+            filterWithBudget(budget, mockService(true, new Result(Status.PASSED, "OK")))
+                    .doFilter(streamingCapExceededRequest(), mock(HttpServletResponse.class), mock(FilterChain.class));
+            filterWithBudget(budget, mockService(true, new Result(Status.PASSED, "OK")))
+                    .doFilter(malformedMultipartRequest(), mock(HttpServletResponse.class), mock(FilterChain.class));
+
+            assertThat(budget.inUse()).isZero();
+        }
+
+        @Test
+        @DisplayName("with a declared length and the scanner unreachable, the body is never read")
+        void unreachableScannerAnsweredBeforeReading() throws Exception {
+            final HttpServletRequest request = octetStreamRequest("content".getBytes(StandardCharsets.UTF_8));
+            final HttpServletResponse response = mock(HttpServletResponse.class);
+
+            filterWith(mockService(false, null)).doFilter(request, response, mock(FilterChain.class));
+
+            verify(response).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            verify(request, never()).getInputStream();
+        }
+
+        @Test
+        @DisplayName("a multipart upload with the scanner unreachable is answered before it is read")
+        void unreachableScannerAnsweredBeforeReadingMultipart() throws Exception {
+            final HttpServletRequest request = multipartRequest(multipartBody("file", "a.txt", "a".getBytes(StandardCharsets.UTF_8)));
+            final HttpServletResponse response = mock(HttpServletResponse.class);
+
+            filterWith(mockService(false, null)).doFilter(request, response, mock(FilterChain.class));
+
+            verify(response).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            verify(request, never()).getInputStream();
+        }
+    }
+
     // --- D4: cross-cutting umbrella — chain.doFilter is NEVER called for ANY non-clean outcome --
 
     @Nested
