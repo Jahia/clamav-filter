@@ -30,5 +30,8 @@
 - karafCommand: "config:property-set -p org.jahia.community.clamav port 3310"
 - karafCommand: "config:property-set -p org.jahia.community.clamav connection_timeout 5000"
 - karafCommand: "config:property-set -p org.jahia.community.clamav read_timeout 30000"
+# Hold the total of uploads buffered at the same time at its minimum, the 100 MiB per-request
+# limit, so that 06-clamavFilter-SharedBuffer.cy.ts can fill it with two uploads in progress.
+- karafCommand: "config:property-set -p org.jahia.community.clamav max_buffered_bytes 104857600"
 
 - karafCommand: "log:log 'END - provisioning'"

@@ -8,6 +8,8 @@ module.exports = (on, config) => {
     require('cypress-terminal-report/src/installLogsPrinter')(on);
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     require('@jahia/cypress/dist/plugins/registerPlugins').registerPlugins(on, config);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    on('task', require('./uploads'));
 
     return config;
 };
