@@ -28,6 +28,7 @@ $JAHIA_DATA_DIR/karaf/etc/org.jahia.community.clamav.cfg
 | `port`               | `3310`       | Port of the ClamAV daemon                                     |
 | `connection_timeout` | `2000`       | Maximum time (ms) to wait when connecting to the daemon       |
 | `read_timeout`       | `20000`      | Maximum time (ms) to wait for the scan response               |
+| `max_buffered_bytes` | a quarter of the JVM maximum heap, at least `104857600` | Total size (bytes) of the uploads held in memory for scanning at the same time. Must be at least `104857600` (100 MB, the largest accepted upload). |
 
 Changes to the configuration file are applied immediately — no restart required.
 
@@ -45,17 +46,18 @@ The UI allows editing all four settings, saving them, and testing the connection
    - Standard `multipart/form-data` uploads (Media Manager, Spring Webflow, etc.) are parsed and every uploaded part is scanned, including multiple files posted under the same field name. Scanning is **not** conditional on any client-supplied request parameter, so it cannot be disabled by the uploader.
    - Every other request body is scanned whole, whatever the HTTP method and whatever the declared content type — `application/octet-stream` (Jahia Forms uploads to `/modules/forms/live/fileupload`), `PUT` bodies (WebDAV and raw-body JCR REST binary writes), and equally a `PATCH`, a `POST` declaring `application/pdf`, or a body with no declared type at all.
    - The only exemptions are Jahia's own structured-API transports, which carry parsed request data rather than a file: `application/json` (and any `+json` type), `application/x-www-form-urlencoded`, `application/graphql`, and `text/x-gwt-rpc` (the GWT-RPC transport behind jContent, Content Manager and Page Composer). Requests with no body are forwarded without contacting the daemon.
-2. The request body is buffered (capped at 100 MB) and forwarded to the ClamAV daemon over TCP using the `INSTREAM` command. The wrapped request is forwarded downstream so the bytes scanned are the bytes consumed by Jahia (no TOCTOU gap).
+2. The request body is buffered (capped at 100 MB per request, and at `max_buffered_bytes` for all uploads in progress together) and forwarded to the ClamAV daemon over TCP using the `INSTREAM` command. The wrapped request is forwarded downstream so the bytes scanned are the bytes consumed by Jahia (no TOCTOU gap).
 3. Responses:
    - Threat detected → **HTTP 403 Forbidden**, signature logged.
    - Body exceeds the configured maximum (declared `Content-Length` or streamed bytes) → **HTTP 413 Payload Too Large**.
-   - ClamAV unreachable (daemon down, wrong host/port, timeout) → **HTTP 503 Service Unavailable** (fail-closed; uploads are never silently passed through).
+   - ClamAV unreachable (daemon down, wrong host/port, timeout) → **HTTP 503 Service Unavailable** (fail-closed; uploads are never silently passed through). The daemon is checked before a body of declared length is read.
+   - The uploads already in progress fill `max_buffered_bytes` → **HTTP 503 Service Unavailable**; the client can retry once they complete.
 
 ## Security considerations
 
 - **Upload coverage.** The gate is deny-by-default: any request carrying a body is scanned regardless of HTTP method or declared content type. Only `application/json` (and `+json`), `application/x-www-form-urlencoded`, `application/graphql` and `text/x-gwt-rpc` are exempt, so that a ClamAV outage does not fail-close Jahia's own API, login and authoring-UI traffic; GraphQL *file* uploads use multipart and are scanned. Bodies with no content, and `GET`/`HEAD` requests that declare no length, are forwarded untouched. Any ingestion path that does not traverse this servlet filter (content pushed by server-side code, imports, provisioning) is still outside the filter's reach — defend those separately if your deployment exposes them.
 - **ClamAV is a hard dependency of the upload paths.** Because the filter is fail-closed, every request shape it scans returns `503` while the daemon is unreachable. That now includes `text/*` (other than `text/x-gwt-rpc`), `application/xml`, image and document content types, and any `PATCH`/`DELETE` carrying a body. It also includes the multipart provisioning API (`/modules/api/provisioning`), which has been scanned since the SEC-141 change — module deployment through that API fails while ClamAV is down. Size and monitor the daemon accordingly.
-- **Memory ceiling.** Each in-flight upload is buffered in heap up to the 100 MB cap. The per-instance memory exposure is roughly *(cap × max concurrent uploads)* — size the JVM heap and any upstream upload-size / concurrency limits accordingly, and ensure this filter runs only for authenticated upload flows.
+- **Memory ceiling.** Each upload in progress is buffered in heap up to the 100 MB cap, and all of them together hold at most `max_buffered_bytes` (by default a quarter of the JVM maximum heap). An upload that does not fit while others are in progress is answered `503`. Raise the setting if your deployment runs many large uploads at the same time and has the heap for them.
 - **Outbound connection primitive.** The configurable `host`/`port` is used to open a raw TCP socket from the Jahia server. Because the daemon normally runs on `localhost` or a private network, the module does **not** block private/loopback/link-local targets. Treat the `clamavAdmin` permission that guards the settings and test endpoints as granting a server-side outbound-connection capability, and restrict it accordingly. The module ships an assignable `clamav-filter-administrator` role granting only `administrationAccess` + `clamavAdmin`, so this capability can be delegated without granting full server `admin`.
 
 ## Testing
