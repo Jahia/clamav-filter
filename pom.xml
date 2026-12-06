@@ -10,7 +10,7 @@
     <groupId>org.jahia.community</groupId>
     <artifactId>clamav-filter</artifactId>
     <name>ClamAV filter</name>
-    <version>1.1.1</version>
+    <version>1.1.2-SNAPSHOT</version>
     <packaging>bundle</packaging>
     <description>Jahia module that scans uploaded files with a ClamAV daemon and blocks detected malware.</description>
     <properties>
