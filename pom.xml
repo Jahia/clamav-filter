@@ -14,10 +14,10 @@
     <packaging>bundle</packaging>
     <description>Jahia module that scans uploaded files with a ClamAV daemon and blocks detected malware.</description>
     <properties>
-        <yarn.arguments>build:production</yarn.arguments>
+        <yarn.arguments>build</yarn.arguments>
         <jahia-deploy-on-site>all</jahia-deploy-on-site>
         <jahia-module-type>system</jahia-module-type>
-        <jahia-depends>default,graphql-dxm-provider</jahia-depends>
+        <jahia-depends>default,graphql-dxm-provider,app-shell=4.1</jahia-depends>
         <!-- Build and target Java 17 (Jahia 8.2 supports JDK 17). Required by the SonarQube
              scanner (sonar-maven-plugin needs a Java 17+ runtime). -->
         <maven.compiler.release>17</maven.compiler.release>
@@ -27,12 +27,8 @@
         <sonar.projectKey>org.jahia.community:clamav-filter</sonar.projectKey>
         <sonar.sources>pom.xml,src/javascript,src/main</sonar.sources>
         <sonar.tests>src/test</sonar.tests>
-        <!-- Build output and JS unit-test files are not production sources. index.js is the 4-line
-             Module-Federation bootstrap entry (no business logic); it intentionally uses `window`
-             (the Babel target includes Safari 12 / Chrome 60, which predate globalThis) and a
-             promise-chained dynamic import (webpack topLevelAwait experiment is off), so the
-             corresponding JS convention rules do not apply. -->
-        <sonar.exclusions>src/main/resources/javascript/apps/**,**/*.test.jsx,**/*.test.js,src/javascript/index.js</sonar.exclusions>
+        <!-- Build output and JS unit-test files are not production sources. -->
+        <sonar.exclusions>src/main/resources/javascript/apps/**,**/*.test.jsx,**/*.test.js</sonar.exclusions>
     </properties>
 
     <scm>
@@ -175,31 +171,33 @@
                 <version>2.0.2</version>
                 <executions>
                     <execution>
-                        <id>npm install node and yarn</id>
+                        <id>install node and corepack</id>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>install-node-and-yarn</goal>
+                            <goal>install-node-and-corepack</goal>
                         </goals>
                         <configuration>
                             <nodeVersion>v22.20.0</nodeVersion>
-                            <yarnVersion>v1.22.21</yarnVersion>
                         </configuration>
                     </execution>
                     <execution>
                         <id>yarn install</id>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>yarn</goal>
+                            <goal>corepack</goal>
                         </goals>
+                        <configuration>
+                            <arguments>yarn install</arguments>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>yarn post-install</id>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>yarn</goal>
+                            <goal>corepack</goal>
                         </goals>
                         <configuration>
-                            <arguments>${yarn.arguments}</arguments>
+                            <arguments>yarn ${yarn.arguments}</arguments>
                         </configuration>
                     </execution>
                 </executions>

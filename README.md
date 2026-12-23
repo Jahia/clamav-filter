@@ -74,7 +74,7 @@ To trigger a detection, use the [EICAR test file](https://www.eicar.org/download
 
 ## Building from source
 
-Requirements: JDK 17+, Maven 3.x, Node.js v22, Yarn v1.22
+Requirements: JDK 17+, Maven 3.x, Node.js v22, Yarn 4 (through Corepack: `corepack enable`). The module needs app-shell 4.1 on the Jahia side.
 
 ```bash
 mvn clean install

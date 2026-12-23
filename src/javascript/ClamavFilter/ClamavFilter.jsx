@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {useLazyQuery, useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
 import {Loader, Typography} from '@jahia/moonstone';
-import styles from './ClamavFilter.scss';
+import styles from './ClamavFilter.module.scss';
 import {GET_SETTINGS, PING, SAVE_SETTINGS, SCAN_TEST} from './ClamavFilter.gql';
 import ConnectionSettingsForm from './ConnectionSettingsForm';
 import PingSection from './PingSection';

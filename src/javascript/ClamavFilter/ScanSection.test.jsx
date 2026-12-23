@@ -1,14 +1,15 @@
+import {vi} from 'vitest';
 import React from 'react';
 import {render, screen, fireEvent} from '@testing-library/react';
 import ScanSection from './ScanSection';
 
-jest.mock('react-i18next', () => ({
+vi.mock('react-i18next', () => ({
     // Echo the key, appending the signature interpolation when present, so tests can assert on it.
     useTranslation: () => ({t: (key, opts) => (opts && opts.signature ? `${key}:${opts.signature}` : key)})
 }));
 
-jest.mock('@jahia/moonstone', () => {
-    const React = require('react');
+vi.mock('@jahia/moonstone', async () => {
+    const React = await import('react');
     return {Typography: ({children}) => React.createElement('span', null, children)};
 });
 
@@ -20,8 +21,8 @@ const baseProps = () => ({
     isScanning: false,
     selectedFile: null,
     fileInputRef: {current: null},
-    onFileChange: jest.fn(),
-    onScan: jest.fn()
+    onFileChange: vi.fn(),
+    onScan: vi.fn()
 });
 
 describe('ScanSection', () => {
