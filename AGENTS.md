@@ -4,7 +4,7 @@ Jahia OSGi module that intercepts file uploads via a servlet filter and scans th
 
 ## Key Facts
 
-- **artifactId**: `clamav-filter` | **version**: `1.0.5-SNAPSHOT` | parent: `jahia-modules` `8.2.3.2`
+- **artifactId**: `clamav-filter` | **version**: `1.0.5-SNAPSHOT` | parent: `jahia-modules` `8.2.3.11`
 - **Java**: builds and targets **Java 17**. The `maven.compiler.release` property alone is **not**
   enough under this parent: it sets `<release>11</release>` inside the `default-compile` /
   `default-testCompile` *execution* configs, and execution-level config beats properties. The pom

@@ -4,7 +4,7 @@ A Jahia module that scans uploaded files against a [ClamAV](https://www.clamav.n
 
 ## Requirements
 
-- Jahia 8.2.1 or later
+- Jahia 8.2.3.11 or later
 - A running ClamAV daemon reachable from the Jahia server
 - `graphql-dxm-provider` module
 
