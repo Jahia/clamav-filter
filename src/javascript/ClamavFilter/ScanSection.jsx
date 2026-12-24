@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import {useTranslation} from 'react-i18next';
 import {Typography} from '@jahia/moonstone';
-import styles from './ClamavFilter.scss';
+import styles from './ClamavFilter.module.scss';
 
 const SCAN_LABELS = {
     PASSED: 'label.scanResultPassed',

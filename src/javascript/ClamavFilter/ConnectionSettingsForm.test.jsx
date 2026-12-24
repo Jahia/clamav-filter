@@ -1,13 +1,14 @@
+import {vi} from 'vitest';
 import React from 'react';
 import {render, screen, fireEvent} from '@testing-library/react';
 import ConnectionSettingsForm from './ConnectionSettingsForm';
 
-jest.mock('react-i18next', () => ({
+vi.mock('react-i18next', () => ({
     useTranslation: () => ({t: key => key})
 }));
 
-jest.mock('@jahia/moonstone', () => {
-    const React = require('react');
+vi.mock('@jahia/moonstone', async () => {
+    const React = await import('react');
     return {
         Button: ({label, isDisabled}) =>
             React.createElement('button', {type: 'button', disabled: isDisabled}, label)
@@ -18,9 +19,9 @@ const baseProps = () => ({
     formState: {host: 'clamav.internal', port: 3310, connectionTimeout: 2000, readTimeout: 20000},
     isSaving: false,
     saveStatus: null,
-    onFieldChange: jest.fn(),
-    onFieldBlur: jest.fn(),
-    onSubmit: jest.fn(e => e.preventDefault())
+    onFieldChange: vi.fn(),
+    onFieldBlur: vi.fn(),
+    onSubmit: vi.fn(e => e.preventDefault())
 });
 
 describe('ConnectionSettingsForm', () => {

@@ -4,7 +4,7 @@ Jahia OSGi module that intercepts file uploads via a servlet filter and scans th
 
 ## Key Facts
 
-- **artifactId**: `clamav-filter` | **version**: `1.0.5-SNAPSHOT` | parent: `jahia-modules` `8.2.3.2`
+- **artifactId**: `clamav-filter` | **version**: `1.0.5-SNAPSHOT` | parent: `jahia-modules` `8.2.3.11`
 - **Java**: builds and targets **Java 17**. The `maven.compiler.release` property alone is **not**
   enough under this parent: it sets `<release>11</release>` inside the `default-compile` /
   `default-testCompile` *execution* configs, and execution-level config beats properties. The pom
@@ -103,12 +103,14 @@ Saved via `ConfigurationAdmin`, applied immediately (no bundle restart needed). 
 
 ```bash
 mvn clean install          # Full build
-yarn build                 # Frontend only
-yarn watch                 # Frontend dev watch
+yarn build                 # Frontend only (vite build)
+yarn watch                 # Frontend dev watch (vite build --watch)
 yarn lint                  # ESLint
+yarn test                  # Vitest unit tests (src/javascript/**/*.test.jsx)
 ```
 
-- Frontend entry: `src/javascript/index.js` → component under `src/javascript/ClamavFilter/`
+- Frontend entry: `src/javascript/init.js` (the `./init` expose of `vite.config.ts`) → component under `src/javascript/ClamavFilter/`
+- Built with Vite and `@jahia/vite-federation-plugin`; requires app-shell 4.1 (`app-shell=4.1` in `jahia-depends`). Yarn 4 through Corepack (`packageManager` in `package.json`)
 - CSS modules use `cf_` prefix (e.g. `cf_loading`, `cf_alert--success`)
 - Admin route target: `administration-server-systemHealth:10`
 

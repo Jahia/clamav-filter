@@ -1,3 +1,4 @@
+import {vi} from 'vitest';
 import React from 'react';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {useQuery, useMutation, useLazyQuery} from '@apollo/client';
@@ -7,13 +8,13 @@ import {PING, SCAN_TEST} from './ClamavFilter.gql';
 // First test file for ClamavFilter.jsx (ClamavFilterAdmin) — previously only its child
 // presentational components (ScanSection, PingSection, ConnectionSettingsForm) had test coverage;
 // the orchestration logic (handleScan's size gate, handleFieldBlur's coercion mapping) was untested.
-jest.mock('react-i18next', () => ({
+vi.mock('react-i18next', () => ({
     // Echo the key, appending the signature interpolation when present, matching the other test files.
     useTranslation: () => ({t: (key, opts) => (opts && opts.signature ? `${key}:${opts.signature}` : key)})
 }));
 
-jest.mock('@jahia/moonstone', () => {
-    const ReactLib = require('react');
+vi.mock('@jahia/moonstone', async () => {
+    const ReactLib = await import('react');
     return {
         Loader: () => ReactLib.createElement('span', null, 'loading'),
         Typography: ({children}) => ReactLib.createElement('span', null, children),
@@ -21,11 +22,11 @@ jest.mock('@jahia/moonstone', () => {
     };
 });
 
-jest.mock('@apollo/client', () => ({
-    ...jest.requireActual('@apollo/client'),
-    useQuery: jest.fn(),
-    useMutation: jest.fn(),
-    useLazyQuery: jest.fn()
+vi.mock('@apollo/client', async () => ({
+    ...await vi.importActual('@apollo/client'),
+    useQuery: vi.fn(),
+    useMutation: vi.fn(),
+    useLazyQuery: vi.fn()
 }));
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // Mirrors ClamavFilter.jsx's own MAX_FILE_SIZE
@@ -48,11 +49,11 @@ describe('ClamavFilterAdmin', () => {
     let saveSettingsMock;
 
     beforeEach(() => {
-        jest.clearAllMocks();
+        vi.clearAllMocks();
 
-        runPingMock = jest.fn().mockResolvedValue({data: {clamav: {ping: true}}});
-        runScanMock = jest.fn().mockResolvedValue({data: {clamav: {scanTest: {status: 'PASSED', signature: null}}}});
-        saveSettingsMock = jest.fn().mockResolvedValue({data: {clamav: {saveSettings: true}}});
+        runPingMock = vi.fn().mockResolvedValue({data: {clamav: {ping: true}}});
+        runScanMock = vi.fn().mockResolvedValue({data: {clamav: {scanTest: {status: 'PASSED', signature: null}}}});
+        saveSettingsMock = vi.fn().mockResolvedValue({data: {clamav: {saveSettings: true}}});
 
         useQuery.mockReturnValue({loading: false});
         useMutation.mockReturnValue([saveSettingsMock, {loading: false}]);
