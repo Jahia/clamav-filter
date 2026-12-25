@@ -36,7 +36,9 @@
     "normalize-package-data": "^7.0.0",
     "serialize-javascript": "^7.1.4",
     "source-map-js": "^1.2.2",
-    "tar": "^7.5.24"
+    "tar": "^7.5.24",
+    "@typescript-eslint/typescript-estree/minimatch": "^11.0.5",
+    "@babel/plugin-transform-modules-systemjs": "^7.29.4"
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",
