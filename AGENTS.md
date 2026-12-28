@@ -17,7 +17,7 @@ Jahia OSGi module that intercepts file uploads via a servlet filter and scans th
   **zero** JUnit 5 tests and still reports `BUILD SUCCESS` — a green build that verifies nothing.
   The `surefire.plugin.version` property says `2.22.2` in both parents and is misleading; the
   build-section declaration is what applies (8.2.1.0 declared `3.6.0-M1`). Guard: `mvn test` must
-  report **204** tests, never 0. This also caps `junit-jupiter` at the 5.x line — see the pom comment.
+  report **208** tests, never 0. This also caps `junit-jupiter` at the 5.x line — see the pom comment.
 - **OSGi import ranges**: bnd derives them from the build classpath, so a parent bump can silently
   narrow them and break resolution on older Jahia instances. The 8.2.3.2 parent brought
   commons-fileupload 1.6 and narrowed that import to `[1.6,2)`; the pom pins it back to `[1.3,2)`

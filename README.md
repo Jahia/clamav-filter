@@ -65,17 +65,19 @@ outcome is `denied`. The field `reason` tells why the module refused the upload:
 
 | Reason | HTTP status | Meaning |
 |--------|-------------|---------|
-| `malware` | 403 | ClamAV found malware. The field `signature` gives its name when ClamAV gives one. |
+| `malware` | 403 | ClamAV found malware, and the field `malwareName` gives its name. An event with no `malwareName` means that ClamAV gave an answer that the module does not know. |
 | `scannerUnavailable` | 503 | ClamAV did not answer, or it reported an error. |
 | `tooLarge` | 413 | The body is larger than the scan limit. |
 | `bufferFull` | 503 | The uploads in progress fill `max_buffered_bytes`. |
-| `scanError` | 500 | The module could not read the body. |
+| `scanError` | 500 | The module could not read the body, for example because the client closed the connection. |
 
 The event also has the fields `actor`, `sourceIp`, `path` and `method`. The `actor` is `guest` for a
-visitor who is not signed in. The event never has the name or the content of a file.
+visitor who is not signed in. When [Sudo](https://github.com/Jahia/jahia-sudo) runs the request as
+another account, the `actor` is the real user and `effectiveUser` is that account. The event never has the name or the content of a file.
 
 A client can repeat a refused upload at will, so each node limits the events. In a minute, it posts 100
-events with the reason `malware`, and 10 events for each other reason. The next event with the same
+events with the reason `malware`, and at most 10 of them for each address. It posts 10 events for each
+other reason. The next event with the same
 reason has the field `silencedEvents`, the number of events that the node left out.
 
 ## Security considerations

@@ -176,19 +176,22 @@ public class ClamavFilter extends AbstractServletFilter {
 
         final MultiReadHttpServletRequest wrapped = new MultiReadHttpServletRequest(httpRequest,
                 ClamavConstants.DEFAULT_MAX_SCAN_BYTES, bufferBudget);
-        boolean forwarded = false;
+        // True once the filter gave its answer or forwarded the upload: a later failure is not a refusal.
+        boolean decided = false;
         try {
             final ScanVerdict verdict = multipart ? scanMultipart(wrapped) : scanBody(wrapped, httpRequest.getContentLengthLong());
             switch (verdict.outcome()) {
                 case CLEAN:
-                    forwarded = true;
+                    decided = true;
                     chain.doFilter(wrapped, response);
                     return;
                 case INFECTED:
+                    decided = true;
                     LOGGER.error("Uploaded file is a malware");
                     refuse(httpRequest, response, HttpServletResponse.SC_FORBIDDEN, Refusal.MALWARE, verdict.signature());
                     return;
                 case SCANNER_UNAVAILABLE:
+                    decided = true;
                     LOGGER.error("ClamAV unreachable - rejecting upload (fail-closed)");
                     refuse(httpRequest, response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, Refusal.SCANNER_UNAVAILABLE, null);
                     return;
@@ -204,8 +207,7 @@ public class ClamavFilter extends AbstractServletFilter {
             refuse(httpRequest, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, Refusal.TOO_LARGE, null);
         } catch (IOException | ServletException | MultipartException ex) {
             LOGGER.error("Error scanning request for malware", ex);
-            if (forwarded) {
-                // The upload was clean, and what follows the filter failed: the filter refused nothing.
+            if (decided) {
                 sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             } else {
                 refuse(httpRequest, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, Refusal.SCAN_ERROR, null);

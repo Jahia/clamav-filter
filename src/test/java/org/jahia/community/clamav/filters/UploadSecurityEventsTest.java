@@ -68,7 +68,7 @@ class UploadSecurityEventsTest {
     }
 
     @Test
-    @DisplayName("malware: the event gives the user, the address, the path and the signature, and no session identifier")
+    @DisplayName("malware: the event gives the user, the address, the path and the name of the malware, and no session identifier")
     void malware() throws Exception {
         when(scanner.scan(any())).thenReturn(new Result(Status.FAILED, "stream: Eicar FOUND", "Eicar"));
 
@@ -79,7 +79,7 @@ class UploadSecurityEventsTest {
         assertThat(event.getProperty("sourceIp")).isEqualTo("192.0.2.10");
         assertThat(event.getProperty("path")).isEqualTo("/modules/forms/live/fileupload");
         assertThat(event.getProperty("method")).isEqualTo("POST");
-        assertThat(event.getProperty("signature")).isEqualTo("Eicar");
+        assertThat(event.getProperty("malwareName")).isEqualTo("Eicar");
         assertThat(event.getProperty("reason")).isEqualTo("malware");
         assertThat(event.getProperty("outcome")).isEqualTo("denied");
         assertThat(event.getProperty("category")).isEqualTo("malware");
@@ -136,6 +136,66 @@ class UploadSecurityEventsTest {
         now.addAndGet(60_000L);
         events.uploadRefused(request, Refusal.SCANNER_UNAVAILABLE, null);
         assertThat(posted.get(11).getProperty("silencedEvents")).isEqualTo(15L);
+    }
+
+    @Test
+    @DisplayName("one address with many infected files does not hide the infected file of another address")
+    void malwareLimitOfAnAddress() {
+        for (int i = 0; i < 200; i++) {
+            events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+        }
+        assertThat(posted).hasSize(UploadSecurityEvents.MALWARE_EVENTS_PER_ADDRESS);
+
+        when(request.getRemoteAddr()).thenReturn("192.0.2.20");
+        events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+        assertThat(posted.get(10).getProperty("sourceIp")).isEqualTo("192.0.2.20");
+
+        when(request.getRemoteAddr()).thenReturn("192.0.2.10");
+        now.addAndGet(60_000L);
+        events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+        assertThat(posted.get(11).getProperty("silencedEvents")).isEqualTo(190L);
+    }
+
+    @Test
+    @DisplayName("the limit of the node keeps the count of the limit of an address")
+    void malwareLimitOfTheNode() {
+        for (int i = 0; i < 15; i++) {
+            events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+        }
+        now.addAndGet(60_000L);
+        for (int i = 0; i < Refusal.MALWARE.eventsPerMinute(); i++) {
+            when(request.getRemoteAddr()).thenReturn("203.0.113." + i);
+            events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+        }
+        when(request.getRemoteAddr()).thenReturn("192.0.2.10");
+        events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+        now.addAndGet(60_000L);
+        events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+
+        assertThat(posted.get(posted.size() - 1).getProperty("silencedEvents")).isEqualTo(6L);
+    }
+
+    @Test
+    @DisplayName("during an elevation of jahia-sudo, the actor is the real user")
+    void elevatedUser() {
+        when(request.getAttribute(UploadSecurityEvents.SUDO_REAL_USER)).thenReturn("bob");
+
+        events.uploadRefused(request, Refusal.MALWARE, "Eicar");
+
+        assertThat(onlyEvent().getProperty("actor")).isEqualTo("bob");
+        assertThat(onlyEvent().getProperty("effectiveUser")).isEqualTo("alice");
+    }
+
+    @Test
+    @DisplayName("an answer that cannot be sent gives one event, with the real reason")
+    void oneEventWhenTheAnswerFails() throws Exception {
+        when(scanner.scan(any())).thenReturn(new Result(Status.FAILED, "stream: Eicar FOUND", "Eicar"));
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        doThrow(new java.io.IOException("the client left")).when(response).sendError(403);
+
+        filter.doFilter(request, response, mock(FilterChain.class));
+
+        assertThat(onlyEvent().getProperty("reason")).isEqualTo("malware");
     }
 
     @Test
