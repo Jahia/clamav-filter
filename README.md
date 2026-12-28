@@ -53,6 +53,31 @@ The UI allows editing all four settings, saving them, and testing the connection
    - ClamAV unreachable (daemon down, wrong host/port, timeout) → **HTTP 503 Service Unavailable** (fail-closed; uploads are never silently passed through). The daemon is checked before a body of declared length is read.
    - The uploads already in progress fill `max_buffered_bytes` → **HTTP 503 Service Unavailable**; the client can retry once they complete.
 
+## Security events for a SIEM
+
+The module posts an event on the OSGi event bus of Jahia for each upload that it refuses. The module
+[Security Event Log](https://github.com/Jahia/security-event-log) writes the event to its JSON log,
+which a SIEM can read. There is nothing to configure, and Security Event Log is optional. When it is
+not installed, the event bus drops the events.
+
+The topic is `org/jahia/community/security/audit/UPLOAD_REFUSED`. The category is `malware`, and the
+outcome is `denied`. The field `reason` tells why the module refused the upload:
+
+| Reason | HTTP status | Meaning |
+|--------|-------------|---------|
+| `malware` | 403 | ClamAV found malware. The field `signature` gives its name when ClamAV gives one. |
+| `scannerUnavailable` | 503 | ClamAV did not answer, or it reported an error. |
+| `tooLarge` | 413 | The body is larger than the scan limit. |
+| `bufferFull` | 503 | The uploads in progress fill `max_buffered_bytes`. |
+| `scanError` | 500 | The module could not read the body. |
+
+The event also has the fields `actor`, `sourceIp`, `path` and `method`. The `actor` is `guest` for a
+visitor who is not signed in. The event never has the name or the content of a file.
+
+A client can repeat a refused upload at will, so each node limits the events. In a minute, it posts 100
+events with the reason `malware`, and 10 events for each other reason. The next event with the same
+reason has the field `silencedEvents`, the number of events that the node left out.
+
 ## Security considerations
 
 - **Upload coverage.** The gate is deny-by-default: any request carrying a body is scanned regardless of HTTP method or declared content type. Only `application/json` (and `+json`), `application/x-www-form-urlencoded`, `application/graphql` and `text/x-gwt-rpc` are exempt, so that a ClamAV outage does not fail-close Jahia's own API, login and authoring-UI traffic; GraphQL *file* uploads use multipart and are scanned. Bodies with no content, and `GET`/`HEAD` requests that declare no length, are forwarded untouched. Any ingestion path that does not traverse this servlet filter (content pushed by server-side code, imports, provisioning) is still outside the filter's reach — defend those separately if your deployment exposes them.

@@ -793,7 +793,7 @@ class ClamavFilterDoFilterTest {
     }
 
     /** Minimal ServletInputStream over a fixed byte array. */
-    private static final class ByteArrayServletInputStream extends ServletInputStream {
+    static final class ByteArrayServletInputStream extends ServletInputStream {
         private final java.io.ByteArrayInputStream delegate;
 
         ByteArrayServletInputStream(byte[] bytes) {

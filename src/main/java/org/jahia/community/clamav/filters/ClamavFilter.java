@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.servlet.FilterChain;
 import javax.servlet.FilterConfig;
 import javax.servlet.ServletException;
@@ -16,6 +17,7 @@ import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.fileupload.servlet.ServletFileUpload;
 import org.jahia.bin.filters.AbstractServletFilter;
 import org.jahia.community.clamav.ClamavConstants;
+import org.jahia.community.clamav.filters.UploadSecurityEvents.Refusal;
 import org.jahia.community.clamav.scan.Result;
 import org.jahia.community.clamav.scan.Status;
 import org.jahia.community.clamav.service.ClamavConfig;
@@ -91,6 +93,13 @@ public class ClamavFilter extends AbstractServletFilter {
     private volatile ClamavConfig clamavConfig;
 
     private final BufferBudget bufferBudget;
+    private final AtomicReference<UploadSecurityEvents> securityEvents = new AtomicReference<>(new UploadSecurityEvents());
+
+    /** The events of the refused uploads; they go nowhere until OSGi gives the service. */
+    @Reference
+    public void setSecurityEvents(UploadSecurityEvents uploadSecurityEvents) {
+        securityEvents.set(uploadSecurityEvents);
+    }
 
     @Reference(service = ClamavConfig.class, unbind = "unsetClamavConfig")
     public void setClamavConfig(ClamavConfig clamavConfig) {
@@ -161,39 +170,46 @@ public class ClamavFilter extends AbstractServletFilter {
         if (exceedsScanLimit(httpRequest.getContentLengthLong())) {
             LOGGER.warn("Upload rejected: declared Content-Length exceeds the {}-byte scan limit",
                     ClamavConstants.DEFAULT_MAX_SCAN_BYTES);
-            sendError(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            refuse(httpRequest, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, Refusal.TOO_LARGE, null);
             return;
         }
 
         final MultiReadHttpServletRequest wrapped = new MultiReadHttpServletRequest(httpRequest,
                 ClamavConstants.DEFAULT_MAX_SCAN_BYTES, bufferBudget);
+        boolean forwarded = false;
         try {
-            final ScanOutcome outcome = multipart ? scanMultipart(wrapped) : scanBody(wrapped, httpRequest.getContentLengthLong());
-            switch (outcome) {
+            final ScanVerdict verdict = multipart ? scanMultipart(wrapped) : scanBody(wrapped, httpRequest.getContentLengthLong());
+            switch (verdict.outcome()) {
                 case CLEAN:
+                    forwarded = true;
                     chain.doFilter(wrapped, response);
                     return;
                 case INFECTED:
                     LOGGER.error("Uploaded file is a malware");
-                    sendError(response, HttpServletResponse.SC_FORBIDDEN);
+                    refuse(httpRequest, response, HttpServletResponse.SC_FORBIDDEN, Refusal.MALWARE, verdict.signature());
                     return;
                 case SCANNER_UNAVAILABLE:
                     LOGGER.error("ClamAV unreachable - rejecting upload (fail-closed)");
-                    sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                    refuse(httpRequest, response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, Refusal.SCANNER_UNAVAILABLE, null);
                     return;
                 default:
-                    LOGGER.error("Unexpected scan outcome: {}", outcome);
-                    sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                    LOGGER.error("Unexpected scan outcome: {}", verdict.outcome());
+                    refuse(httpRequest, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, Refusal.SCAN_ERROR, null);
             }
         } catch (MultiReadHttpServletRequest.BufferBudgetExceededException ex) {
             LOGGER.warn("Upload deferred: {}", ex.getMessage());
-            sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            refuse(httpRequest, response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, Refusal.BUFFER_FULL, null);
         } catch (MultiReadHttpServletRequest.RequestTooLargeException ex) {
             LOGGER.warn("Upload rejected: {}", ex.getMessage());
-            sendError(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            refuse(httpRequest, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, Refusal.TOO_LARGE, null);
         } catch (IOException | ServletException | MultipartException ex) {
             LOGGER.error("Error scanning request for malware", ex);
-            sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            if (forwarded) {
+                // The upload was clean, and what follows the filter failed: the filter refused nothing.
+                sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            } else {
+                refuse(httpRequest, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, Refusal.SCAN_ERROR, null);
+            }
         } finally {
             wrapped.releaseBuffer();
         }
@@ -264,13 +280,23 @@ public class ClamavFilter extends AbstractServletFilter {
         return contentLength > ClamavConstants.DEFAULT_MAX_SCAN_BYTES;
     }
 
+    /** Answers a refused upload, then posts its event: the event never delays or changes the answer. */
+    private void refuse(HttpServletRequest request, ServletResponse response, int statusCode, Refusal refusal,
+            String signature) throws IOException {
+        try {
+            sendError(response, statusCode);
+        } finally {
+            securityEvents.get().uploadRefused(request, refusal, signature);
+        }
+    }
+
     private static void sendError(ServletResponse response, int statusCode) throws IOException {
         if (response instanceof HttpServletResponse httpResponse) {
             httpResponse.sendError(statusCode);
         }
     }
 
-    private ScanOutcome scanMultipart(MultiReadHttpServletRequest wrapped) throws IOException {
+    private ScanVerdict scanMultipart(MultiReadHttpServletRequest wrapped) throws IOException {
         // Parse the parts with a Commons resolver, which reads them from the buffered body
         // independently of any servlet-level multipart configuration. Iterating Spring's parsed
         // MultipartFile map (instead of the Servlet 3.0 getParts() API) avoids an
@@ -283,7 +309,7 @@ public class ClamavFilter extends AbstractServletFilter {
         // unscanned but replayed downstream (an AV bypass).
         final ClamavService service = clamavService;
         if (service == null || !service.ping()) {
-            return ScanOutcome.SCANNER_UNAVAILABLE;
+            return ScanVerdict.of(ScanOutcome.SCANNER_UNAVAILABLE);
         }
         // Buffer before parsing so a size or buffer-budget refusal reaches doFilter as itself, not
         // wrapped in a parse error.
@@ -293,13 +319,13 @@ public class ClamavFilter extends AbstractServletFilter {
         // up front would leak the already-opened ones if a later getInputStream() failed.
         for (MultipartFile file : collectFiles(resolved)) {
             try (InputStream in = file.getInputStream()) {
-                final ScanOutcome outcome = classify(service.scan(in));
-                if (outcome != ScanOutcome.CLEAN) {
-                    return outcome;
+                final ScanVerdict verdict = classify(service.scan(in));
+                if (verdict.outcome() != ScanOutcome.CLEAN) {
+                    return verdict;
                 }
             }
         }
-        return ScanOutcome.CLEAN;
+        return ScanVerdict.of(ScanOutcome.CLEAN);
     }
 
     /**
@@ -314,19 +340,19 @@ public class ClamavFilter extends AbstractServletFilter {
         return files;
     }
 
-    private ScanOutcome scanBody(MultiReadHttpServletRequest wrapped, long declaredLength) throws IOException {
+    private ScanVerdict scanBody(MultiReadHttpServletRequest wrapped, long declaredLength) throws IOException {
         // A request whose length is unknown may turn out to carry no body at all (an OPTIONS
         // preflight, a bodyless POST): settle that first, so it costs neither a daemon round-trip nor
         // a fail-closed 503 when the daemon is down. A declared length is a body: the daemon is
         // checked before anything is buffered.
         if (declaredLength <= 0 && wrapped.bufferedLength() == 0) {
             LOGGER.debug("Request body is empty - nothing to scan");
-            return ScanOutcome.CLEAN;
+            return ScanVerdict.of(ScanOutcome.CLEAN);
         }
         LOGGER.debug("Scanning non-multipart request body");
         final ClamavService service = clamavService;
         if (service == null || !service.ping()) {
-            return ScanOutcome.SCANNER_UNAVAILABLE;
+            return ScanVerdict.of(ScanOutcome.SCANNER_UNAVAILABLE);
         }
         try (InputStream in = wrapped.getInputStream()) {
             return classify(service.scan(in));
@@ -337,17 +363,24 @@ public class ClamavFilter extends AbstractServletFilter {
      * Maps a scan {@link Result} to an outcome. Fail-closed: an infected part is {@code INFECTED}
      * and a scanner {@code Status.ERROR} is treated as unavailable (503); anything else is clean.
      */
-    private static ScanOutcome classify(Result scanResult) {
+    private static ScanVerdict classify(Result scanResult) {
         if (Status.FAILED.equals(scanResult.getStatus())) {
-            return ScanOutcome.INFECTED;
+            return new ScanVerdict(ScanOutcome.INFECTED, scanResult.getSignature());
         }
         if (Status.ERROR.equals(scanResult.getStatus())) {
-            return ScanOutcome.SCANNER_UNAVAILABLE;
+            return ScanVerdict.of(ScanOutcome.SCANNER_UNAVAILABLE);
         }
-        return ScanOutcome.CLEAN;
+        return ScanVerdict.of(ScanOutcome.CLEAN);
     }
 
     private enum ScanOutcome {
         CLEAN, INFECTED, SCANNER_UNAVAILABLE
+    }
+
+    /** The outcome of a scan, with the name of the malware when the daemon gives one. */
+    private record ScanVerdict(ScanOutcome outcome, String signature) {
+        private static ScanVerdict of(ScanOutcome outcome) {
+            return new ScanVerdict(outcome, null);
+        }
     }
 }
