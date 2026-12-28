@@ -18,7 +18,10 @@ vi.mock('@jahia/moonstone', async () => {
     return {
         Loader: () => ReactLib.createElement('span', null, 'loading'),
         Typography: ({children}) => ReactLib.createElement('span', null, children),
-        Button: ({label, isDisabled}) => ReactLib.createElement('button', {type: 'submit', disabled: isDisabled}, label)
+        Button: ({label, isDisabled, size, variant, ...props}) => ReactLib.createElement('button', {type: 'button', disabled: isDisabled, 'data-size': size, 'data-variant': variant, ...props}, label),
+        Paper: ({children, ...props}) => ReactLib.createElement('section', props, children),
+        Header: ({title}) => ReactLib.createElement('header', null, ReactLib.createElement('h1', null, title)),
+        LayoutContent: ({header, children}) => ReactLib.createElement('div', null, header, children)
     };
 });
 
@@ -76,6 +79,17 @@ describe('ClamavFilterAdmin', () => {
         // resolves — wait for that before interacting with the scan section.
         await waitFor(() => expect(runPingMock).toHaveBeenCalledTimes(1));
     };
+
+    test('shows the title of the page in the header, before and after the settings are loaded', async () => {
+        useQuery.mockReturnValue({loading: true});
+        const {rerender} = render(<ClamavFilterAdmin/>);
+        expect(screen.getByRole('heading', {level: 1})).toHaveTextContent('label.title');
+
+        useQuery.mockReturnValue({loading: false});
+        rerender(<ClamavFilterAdmin/>);
+        await waitFor(() => expect(screen.getByText('label.scanFile')).toBeInTheDocument());
+        expect(screen.getByRole('heading', {level: 1})).toHaveTextContent('label.title');
+    });
 
     describe('handleScan: 10 MB client-side size gate (U5)', () => {
         test('an oversized file is rejected with SIZE_ERROR before SCAN_TEST is ever invoked', async () => {

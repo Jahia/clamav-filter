@@ -10,7 +10,11 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('@jahia/moonstone', async () => {
     const React = await import('react');
-    return {Typography: ({children}) => React.createElement('span', null, children)};
+    return {
+        Button: ({label, isDisabled, size, variant, ...props}) => React.createElement('button', {type: 'button', disabled: isDisabled, 'data-size': size, 'data-variant': variant, ...props}, label),
+        Paper: ({children, ...props}) => React.createElement('section', props, children),
+        Typography: ({children}) => React.createElement('span', null, children)
+    };
 });
 
 const baseProps = () => ({

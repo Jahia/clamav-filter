@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {useLazyQuery, useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
-import {Loader, Typography} from '@jahia/moonstone';
+import {Header, LayoutContent, Loader} from '@jahia/moonstone';
 import styles from './ClamavFilter.module.scss';
 import {GET_SETTINGS, PING, SAVE_SETTINGS, SCAN_TEST} from './ClamavFilter.gql';
 import ConnectionSettingsForm from './ConnectionSettingsForm';
@@ -160,17 +160,21 @@ export const ClamavFilterAdmin = () => {
         reader.readAsDataURL(selectedFile);
     };
 
+    const header = <Header title={t('label.title')}/>;
+
     if (loading) {
         return (
-            <output className={styles.cf_loading} aria-live="polite" aria-atomic="true">
-                <span className={styles.cf_sr_only}>{t('label.loading')}</span>
-                <Loader size="big"/>
-            </output>
+            <LayoutContent hasPadding className={styles.cf_layout} header={header}>
+                <output className={styles.cf_loading} aria-live="polite" aria-atomic="true">
+                    <span className={styles.cf_sr_only}>{t('label.loading')}</span>
+                    <Loader size="big"/>
+                </output>
+            </LayoutContent>
         );
     }
 
     return (
-        <div className={styles.cf_container}>
+        <LayoutContent hasPadding className={styles.cf_layout} header={header}>
             {/* Fixed alert + status live regions — always in DOM so AT subscriptions stay stable */}
             <div role="alert" aria-live="assertive" aria-atomic="true" className={styles.cf_sr_only}>
                 {saveStatus === 'error' ? t('label.saveError') : ''}
@@ -192,14 +196,6 @@ export const ClamavFilterAdmin = () => {
                 {scanResult?.status === 'PASSED' ?
                     t(SCAN_LABELS[scanResult.status], {signature: scanResult.signature || 'unknown'}) : ''}
             </output>
-
-            <div className={styles.cf_header}>
-                <h2>{t('label.title')}</h2>
-            </div>
-
-            <div className={styles.cf_description}>
-                <Typography>{t('label.description')}</Typography>
-            </div>
 
             <ConnectionSettingsForm
                 formState={formState}
@@ -230,7 +226,7 @@ export const ClamavFilterAdmin = () => {
                 onFileChange={handleFileChange}
                 onScan={handleScan}
             />
-        </div>
+        </LayoutContent>
     );
 };
 

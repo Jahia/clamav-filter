@@ -17,37 +17,34 @@
     padding: 3rem;
 }
 
-.cf_container {
-    padding: 1.5rem 2rem;
-    max-width: 700px;
+/* The wrapper of LayoutContent wraps its flex column, so the content takes the width of the page. */
+.cf_layout {
+    flex-wrap: nowrap;
+    width: 100%;
 }
 
-.cf_header {
-    margin-bottom: 0.5rem;
-
-    h2 {
-        font-size: 1.25rem;
-        font-weight: 600;
-        margin: 0;
-    }
+/* The white card that holds the content of the page, on the grey background of the administration. */
+.cf_card {
+    box-sizing: border-box;
+    width: 100%;
 }
 
-.cf_description {
-    margin-bottom: 1.5rem;
-    color: #595959;
+.cf_card + .cf_card {
+    margin-top: var(--moon-spacing-medium);
 }
 
 .cf_form {
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
-    margin-bottom: 1.75rem;
+    max-width: 700px;
 }
 
+/* The editor stylesheet of Jahia (edit_en.css) sets the padding, margin and border of every fieldset with !important. */
 .cf_fieldset {
-    border: none;
-    padding: 0;
-    margin: 0;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -93,10 +90,12 @@
 
 .cf_input {
     width: 160px;
-    padding: 6px 10px;
-    /* #767676 on white = 4.54:1 — replaces #ccc which was ~1.6:1 (fails SC 1.4.11) */
+    box-sizing: border-box;
+    height: 32px;
+    padding: 0 var(--moon-spacing-small);
+    /* #767676 on white = 4.54:1 — the light border of Moonstone fails SC 1.4.11 */
     border: 1px solid #767676;
-    border-radius: 4px;
+    border-radius: var(--moon-radius_small);
     font-size: 0.875rem;
 
     &:focus {
@@ -108,9 +107,12 @@
 
 .cf_inputWide {
     width: 320px;
-    padding: 6px 10px;
+    box-sizing: border-box;
+    height: 32px;
+    padding: 0 var(--moon-spacing-small);
+    /* #767676 on white = 4.54:1 — the light border of Moonstone fails SC 1.4.11 */
     border: 1px solid #767676;
-    border-radius: 4px;
+    border-radius: var(--moon-radius_small);
     font-size: 0.875rem;
 
     &:focus {
@@ -125,7 +127,6 @@
     flex-direction: column;
     gap: 0.75rem;
     align-items: flex-start;
-    margin-bottom: 2rem;
 }
 
 .cf_pingSection {
@@ -133,43 +134,14 @@
     flex-direction: column;
     gap: 0.75rem;
     align-items: flex-start;
-    padding-top: 1.5rem;
-    border-top: 1px solid #e0e0e0;
 }
 
-.cf_pingBtn {
-    /* SC 2.5.5 AAA target size (≥44×44) — inline-flex centers text within min-height */
-    display: inline-flex;
-    align-items: center;
+/* SC 2.5.5 AAA target size (≥44×44); the doubled class outranks the height of the Moonstone Button */
+.cf_target.cf_target {
+    height: auto;
     min-height: 44px;
-    padding: 8px 16px;
     /* SC 2.4.12 AAA — keep focused control clear of the fixed Jahia admin header */
     scroll-margin-top: 80px;
-    background-color: #fff;
-    border: 1px solid #004a80;
-    border-radius: 4px;
-    color: #004a80;
-    font-size: 0.875rem;
-    font-family: inherit;
-    cursor: pointer;
-
-    @media (prefers-reduced-motion: no-preference) {
-        transition: background-color 0.2s;
-    }
-
-    &:hover:not(:disabled) {
-        background-color: #e8f2fb;
-    }
-
-    &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
-
-    &:focus-visible {
-        outline: 2px solid #004a80;
-        outline-offset: 2px;
-    }
 }
 
 .cf_scanSection {
@@ -177,15 +149,10 @@
     flex-direction: column;
     gap: 0.75rem;
     align-items: flex-start;
-    padding-top: 1.5rem;
-    border-top: 1px solid #e0e0e0;
 
-    &--disabled {
-        /* Buttons in this section carry their own disabled attribute; only visual dimming needed */
-        .cf_scanRow,
-        .cf_pingBtn {
-            opacity: 0.45;
-        }
+    /* The disabled buttons of this section dim themselves; only the file name needs it */
+    &--disabled .cf_fileName {
+        opacity: 0.45;
     }
 }
 
@@ -200,41 +167,6 @@
     align-items: center;
     gap: 0.75rem;
     flex-wrap: wrap;
-}
-
-.cf_fileLabel {
-    /* SC 2.5.5 AAA target size (≥44×44) — inline-flex centers text within min-height */
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 7px 14px;
-    /* SC 2.4.12 AAA — keep focused control clear of the fixed Jahia admin header */
-    scroll-margin-top: 80px;
-    background-color: #fff;
-    border: 1px solid #004a80;
-    border-radius: 4px;
-    color: #004a80;
-    font-size: 0.875rem;
-    font-family: inherit;
-    cursor: pointer;
-
-    @media (prefers-reduced-motion: no-preference) {
-        transition: background-color 0.2s;
-    }
-
-    &:hover:not(:disabled) {
-        background-color: #e8f2fb;
-    }
-
-    &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
-
-    &:focus-visible {
-        outline: 2px solid #004a80;
-        outline-offset: 2px;
-    }
 }
 
 .cf_fileInput {
