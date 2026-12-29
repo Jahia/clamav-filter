@@ -1,7 +1,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import {useTranslation} from 'react-i18next';
-import {Typography} from '@jahia/moonstone';
+import {Button, Paper, Typography} from '@jahia/moonstone';
 import styles from './ClamavFilter.module.scss';
 
 const SCAN_LABELS = {
@@ -15,12 +15,13 @@ const SCAN_LABELS = {
 const ScanSection = ({isScanDisabled, isPinging, pingStatus, scanResult, isScanning, selectedFile, fileInputRef, onFileChange, onScan}) => {
     const {t} = useTranslation('clamav-filter');
     const sectionClassName = [
+        styles.cf_card,
         styles.cf_scanSection,
         isScanDisabled && styles['cf_scanSection--disabled']
     ].filter(Boolean).join(' ');
 
     return (
-        <div
+        <Paper
             className={sectionClassName}
             aria-describedby={isScanDisabled ? 'cf-scan-disabled-reason' : undefined}
         >
@@ -29,7 +30,7 @@ const ScanSection = ({isScanDisabled, isPinging, pingStatus, scanResult, isScann
                     {t('label.scanDisabledReason')}
                 </span>
             )}
-            <h3 className={styles.cf_sectionTitle}>{t('label.scanTitle')}</h3>
+            <h2 className={styles.cf_sectionTitle}>{t('label.scanTitle')}</h2>
             <Typography>{t('label.scanDescription')}</Typography>
             {!isPinging && pingStatus === 'error' && (
                 <div aria-hidden="true" className={`${styles.cf_alert} ${styles['cf_alert--error']}`}>
@@ -38,14 +39,15 @@ const ScanSection = ({isScanDisabled, isPinging, pingStatus, scanResult, isScann
             )}
             <div className={styles.cf_scanRow}>
                 {/* Button triggers the hidden file input; the input is aria-hidden since this button is the AT-facing control */}
-                <button
+                <Button
                     type="button"
-                    className={styles.cf_fileLabel}
-                    disabled={isScanDisabled}
+                    size="big"
+                    variant="outlined"
+                    className={styles.cf_target}
+                    label={t('label.chooseFile')}
+                    isDisabled={isScanDisabled}
                     onClick={() => fileInputRef.current?.click()}
-                >
-                    {t('label.chooseFile')}
-                </button>
+                />
                 <input
                     ref={fileInputRef}
                     type="file"
@@ -68,16 +70,16 @@ const ScanSection = ({isScanDisabled, isPinging, pingStatus, scanResult, isScann
                     {t(SCAN_LABELS[scanResult.status], {signature: scanResult.signature || 'unknown'})}
                 </div>
             )}
-            <button
+            <Button
                 type="button"
-                className={styles.cf_pingBtn}
-                disabled={!selectedFile || isScanning || isScanDisabled}
+                size="big"
+                className={styles.cf_target}
+                label={isScanning ? t('label.scanning') : t('label.scanFile')}
+                isDisabled={!selectedFile || isScanning || isScanDisabled}
                 aria-busy={isScanning}
                 onClick={onScan}
-            >
-                {isScanning ? t('label.scanning') : t('label.scanFile')}
-            </button>
-        </div>
+            />
+        </Paper>
     );
 };
 
